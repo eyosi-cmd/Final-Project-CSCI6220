@@ -9,6 +9,7 @@ var lbMetricsPort = 9001;
 var lbPort = 3010;
 
 interface ClusterStatus {
+  metricsAvailable?: boolean;
   healthyWorkers: number;
   totalWorkers: number;
   activeJobs: number;
@@ -128,6 +129,7 @@ function getMetricsFromLoadBalancer(): Promise<ClusterStatus> {
         } catch (e) {
           console.error('[METRICS] Failed to parse metrics response:', e.message);
           resolve({
+            metricsAvailable: false,
             healthyWorkers: 0,
             totalWorkers: 0,
             activeJobs: 0,
@@ -141,6 +143,7 @@ function getMetricsFromLoadBalancer(): Promise<ClusterStatus> {
     req.on('error', function(err) {
       console.error('[METRICS] Error fetching metrics: ' + (err && err.message));
       resolve({
+        metricsAvailable: false,
         healthyWorkers: 0,
         totalWorkers: 0,
         activeJobs: 0,
@@ -153,6 +156,7 @@ function getMetricsFromLoadBalancer(): Promise<ClusterStatus> {
       console.error('[METRICS] Metrics request timed out');
       req.destroy();
       resolve({
+        metricsAvailable: false,
         healthyWorkers: 0,
         totalWorkers: 0,
         activeJobs: 0,
@@ -260,7 +264,7 @@ var server = http.createServer(function(req, res) {
     getMetricsFromLoadBalancer().then(function(metrics) {
       console.log('dashboard sending metrics: active=' + metrics.activeJobs + ', queued=' + metrics.queuedJobs + ', healthy=' + metrics.healthyWorkers + '/' + metrics.totalWorkers);
       res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify(metrics));
+      res.end(JSON.stringify({ ...metrics, environment: 'local' }));
     });
   } else if (pathname === '/api/start-lb') {
     var result = spawnProcess('loadbalancer', 'node', [
