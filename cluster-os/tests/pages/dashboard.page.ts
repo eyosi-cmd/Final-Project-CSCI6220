@@ -1,7 +1,7 @@
 import { Page, expect } from '@playwright/test';
 
 export class DashboardPage {
-  constructor(private page: Page) {}
+  constructor(readonly page: Page) {}
 
   async goto() {
     await this.page.goto('/');
@@ -44,7 +44,7 @@ export class DashboardPage {
           !!healthIndicator && healthIndicator !== '--' &&
           !!timestamp && timestamp !== '--:--:--';
       },
-      { timeout }
+      undefined, { timeout }
     );
   }
 
@@ -106,7 +106,7 @@ export class DashboardPage {
   }
 
   async isCircuitBreakerPanelVisible(): Promise<boolean> {
-    const panel = this.page.locator('text=Worker Health');
+    const panel = this.page.getByRole('heading', { name: 'Worker Health', exact: true });
     return panel.isVisible();
   }
 
@@ -124,35 +124,20 @@ export class DashboardPage {
     const startLbBtn = this.page.locator('#start-lb');
     await startLbBtn.click();
     
-    // Wait for feedback
-    await this.page.waitForSelector('text=LB started', { timeout: 5000 });
+    await expect(this.page.locator('#control-feedback')).toContainText('Load balancer started.');
   }
 
   async addWorker(): Promise<void> {
     const addWorkerBtn = this.page.locator('#add-worker');
     await addWorkerBtn.click();
     
-    // Wait for feedback
-    await this.page.waitForFunction(
-      () => {
-        const output = document.getElementById('job-results')?.textContent || '';
-        return output.includes('Worker added');
-      },
-      { timeout: 5000 }
-    );
+    await expect(this.page.locator('#control-feedback')).toContainText('Worker added.');
   }
 
   async removeWorker(): Promise<void> {
-    const removeWorkerBtn = this.page.locator('#remove-worker');
-    await removeWorkerBtn.click();
-
-    await this.page.waitForFunction(
-      () => {
-        const output = document.getElementById('job-results')?.textContent || '';
-        return output.includes('Worker removed');
-      },
-      { timeout: 5000 }
-    );
+    this.page.once('dialog', dialog => dialog.accept());
+    await this.page.locator('#remove-worker').click();
+    await expect(this.page.locator('#control-feedback')).toContainText('Worker removed.');
   }
 
   async getJobResultsOutput(): Promise<string> {
