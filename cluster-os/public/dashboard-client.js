@@ -51,12 +51,11 @@ var dashboard = {
   throughputHistory: [],
   queueHistory: [],
   maxHistoryPoints: TuningCoefficients.maxHistoryPoints,
-  lastJobCount: 0,
-  lastCompletedJobsTotal: 0,
+  lastCompletedJobsTotal: null,
   lastUpdateTime: Date.now(),
   jobSubmissions: [],
-  processingQueue: [],
-  maxJobAge: TuningCoefficients.maxJobAge
+  maxJobAge: TuningCoefficients.maxJobAge,
+  metricsPending: false
 };
 
 // init
@@ -73,94 +72,55 @@ function initializeEventListeners() {
   var stopLbBtn = document.getElementById('stop-lb');
   var addWorkerBtn = document.getElementById('add-worker');
   var removeWorkerBtn = document.getElementById('remove-worker');
-  var submitJobBtn = document.getElementById('submit-job');
+  var jobForm = document.getElementById('job-form');
+  var jobInput = document.getElementById('job-data');
   var clearOutputBtn = document.getElementById('clear-output');
 
   if (startLbBtn) startLbBtn.addEventListener('click', handleStartLB);
   if (stopLbBtn) stopLbBtn.addEventListener('click', handleStopLB);
   if (addWorkerBtn) addWorkerBtn.addEventListener('click', handleAddWorker);
   if (removeWorkerBtn) removeWorkerBtn.addEventListener('click', handleRemoveWorker);
-  if (submitJobBtn) submitJobBtn.addEventListener('click', handleSubmitJob);
+  if (jobForm) jobForm.addEventListener('submit', handleSubmitJob);
+  if (jobInput) jobInput.addEventListener('input', function() { setJobError(''); });
+  document.getElementById('job-example').addEventListener('click', function() {
+    jobInput.value = '[10, 20, 30]';
+    setJobError('');
+    jobInput.focus();
+  });
   if (clearOutputBtn) clearOutputBtn.addEventListener('click', clearJobResults);
 
   initializeTuningControls();
-  initializeTuningPanel();
-  initializeInfoPanel();
-}
-
-function initializeTuningPanel() {
-  var toggleBtn = document.getElementById('tuning-panel-toggle');
-  var closeBtn = document.getElementById('tuning-panel-close');
-  var sidePanel = document.getElementById('tuning-side-panel');
-
-  if (toggleBtn) {
-    toggleBtn.addEventListener('click', function(e) {
-      e.stopPropagation();
-      if (sidePanel) {
-        sidePanel.classList.toggle('open');
-      }
-    });
-  }
-
-  if (closeBtn) {
-    closeBtn.addEventListener('click', function() {
-      if (sidePanel) {
-        sidePanel.classList.remove('open');
-      }
-    });
-  }
-
-  if (sidePanel) {
-    sidePanel.addEventListener('click', function(e) {
-      e.stopPropagation();
-    });
-  }
-
-  // Close panel when clicking outside
-  document.addEventListener('click', function(e) {
-    if (sidePanel && toggleBtn) {
-      if (!sidePanel.contains(e.target) && !toggleBtn.contains(e.target)) {
-        sidePanel.classList.remove('open');
-      }
-    }
+  initializeDrawer('tuning');
+  initializeDrawer('info');
+  updateNavigation();
+  window.addEventListener('hashchange', updateNavigation);
+  var resizeFrame;
+  window.addEventListener('resize', function() {
+    window.cancelAnimationFrame(resizeFrame);
+    resizeFrame = window.requestAnimationFrame(startGraphAnimation);
   });
 }
 
-function initializeInfoPanel() {
-  var toggleBtn = document.getElementById('info-panel-toggle');
-  var closeBtn = document.getElementById('info-panel-close');
-  var sidePanel = document.getElementById('info-side-panel');
+function initializeDrawer(key) {
+  var toggle = document.getElementById(key + '-panel-toggle');
+  var close = document.getElementById(key + '-panel-close');
+  var dialog = document.getElementById(key + '-side-panel');
+  toggle.addEventListener('click', function() { dialog.showModal(); });
+  close.addEventListener('click', function() { dialog.close(); });
+  dialog.addEventListener('close', function() { toggle.focus(); });
+  dialog.addEventListener('click', function(event) {
+    if (event.target !== dialog) return;
+    var rect = dialog.getBoundingClientRect();
+    if (event.clientX < rect.left || event.clientX > rect.right ||
+        event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+  });
+}
 
-  if (toggleBtn) {
-    toggleBtn.addEventListener('click', function(e) {
-      e.stopPropagation();
-      if (sidePanel) {
-        sidePanel.classList.toggle('open');
-      }
-    });
-  }
-
-  if (closeBtn) {
-    closeBtn.addEventListener('click', function() {
-      if (sidePanel) {
-        sidePanel.classList.remove('open');
-      }
-    });
-  }
-
-  if (sidePanel) {
-    sidePanel.addEventListener('click', function(e) {
-      e.stopPropagation();
-    });
-  }
-
-  // Close panel when clicking outside
-  document.addEventListener('click', function(e) {
-    if (sidePanel && toggleBtn) {
-      if (!sidePanel.contains(e.target) && !toggleBtn.contains(e.target)) {
-        sidePanel.classList.remove('open');
-      }
-    }
+function updateNavigation() {
+  var section = window.location.hash || '#overview';
+  document.querySelectorAll('.topnav a').forEach(function(link) {
+    if (link.hash === section) link.setAttribute('aria-current', 'location');
+    else link.removeAttribute('aria-current');
   });
 }
 
@@ -227,123 +187,69 @@ function resetTuningCoefficients() {
 
 // ==================== BUTTON HANDLERS ====================
 
-function handleStartLB() {
-  var btn = document.getElementById('start-lb');
+function submitControl(id, url, successMessage, failureMessage, delayed) {
+  var btn = document.getElementById(id);
+  var feedback = document.getElementById('control-feedback');
   setButtonLoading(btn, true);
+  feedback.textContent = 'Working…';
+  fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' } })
+    .then(function(response) {
+      return response.json().then(function(data) {
+        if (!response.ok || data.error) throw new Error(data.error || failureMessage);
+        feedback.textContent = successMessage;
+        if (delayed) [300, 1000, 2000, 3500, 5000].forEach(function(ms) {
+          setTimeout(updateMetrics, ms);
+        });
+        else updateMetrics();
+      });
+    })
+    .catch(function(err) { feedback.textContent = failureMessage + ': ' + err.message; })
+    .finally(function() { setButtonLoading(btn, false); });
+}
 
-  fetch(API.startLB, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' }
-  }).then(function(response) {
-    return response.json();
-  }).then(function(data) {
-    if (data.error) {
-      addLog('Failed: ' + data.error);
-    } else {
-      addLog('LB started');
-      setTimeout(updateMetrics, 1000);
-    }
-    setButtonLoading(btn, false);
-  }).catch(function(err) {
-    addLog('Error: ' + err.message);
-    setButtonLoading(btn, false);
-  });
+function handleStartLB() {
+  submitControl('start-lb', API.startLB, 'Load balancer started.', 'Could not start the load balancer', true);
 }
 
 function handleStopLB() {
-  var btn = document.getElementById('stop-lb');
-  setButtonLoading(btn, true);
-
-  fetch(API.stopLB, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' }
-  }).then(function(response) {
-    return response.json();
-  }).then(function(data) {
-    if (data.error) {
-      addLog('Failed: ' + data.error);
-    } else {
-      addLog('LB stopped');
-      updateMetrics();
-    }
-    setButtonLoading(btn, false);
-  }).catch(function(err) {
-    addLog('Error: ' + err.message);
-    setButtonLoading(btn, false);
-  });
-}
-
-function burstUpdateMetrics(delays) {
-  delays.forEach(function(ms) {
-    setTimeout(updateMetrics, ms);
-  });
+  if (!window.confirm('Stop the load balancer? This can interrupt job processing.')) return;
+  submitControl('stop-lb', API.stopLB, 'Load balancer stopped.', 'Could not stop the load balancer', false);
 }
 
 function handleAddWorker() {
-  var btn = document.getElementById('add-worker');
-  setButtonLoading(btn, true);
-
-  fetch(API.addWorker, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' }
-  }).then(function(response) {
-    return response.json();
-  }).then(function(data) {
-    if (data.error) {
-      addLog('Failed to add worker: ' + data.error);
-    } else {
-      addLog('Worker added — waiting for registration...');
-      burstUpdateMetrics([300, 1000, 2000, 3500, 5000]);
-    }
-    setButtonLoading(btn, false);
-  }).catch(function(err) {
-    addLog('Error adding worker: ' + err.message);
-    setButtonLoading(btn, false);
-  });
+  submitControl('add-worker', API.addWorker, 'Worker added. Waiting for registration…', 'Could not add a worker', true);
 }
 
 function handleRemoveWorker() {
-  var btn = document.getElementById('remove-worker');
-  setButtonLoading(btn, true);
-
-  fetch(API.removeWorker, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' }
-  }).then(function(response) {
-    return response.json();
-  }).then(function(data) {
-    if (data.error) {
-      addLog('Failed to remove worker: ' + data.error);
-    } else {
-      addLog('Worker removed — updating metrics...');
-      burstUpdateMetrics([300, 1000, 2000, 3500, 5000]);
-    }
-    setButtonLoading(btn, false);
-  }).catch(function(err) {
-    addLog('Error removing worker: ' + err.message);
-    setButtonLoading(btn, false);
-  });
+  if (!window.confirm('Remove the most recently added worker?')) return;
+  submitControl('remove-worker', API.removeWorker, 'Worker removed. Updating metrics…', 'Could not remove a worker', true);
 }
 
-function handleSubmitJob() {
+function setJobError(message) {
+  var error = document.getElementById('job-error');
+  var input = document.getElementById('job-data');
+  error.hidden = !message;
+  error.textContent = message;
+  if (message) input.setAttribute('aria-invalid', 'true');
+  else input.removeAttribute('aria-invalid');
+}
+
+function handleSubmitJob(event) {
+  event.preventDefault();
   var input = document.getElementById('job-data');
   var jobData = input.value.trim();
-
-  if (!jobData) {
-    addLog('Enter job data');
-    return;
-  }
-
   var parsedData;
   try {
     parsedData = JSON.parse(jobData);
-    if (!Array.isArray(parsedData)) {
-      throw new Error('Data must be a JSON array');
+    if (!Array.isArray(parsedData) || !parsedData.length || !parsedData.every(Number.isFinite)) {
+      throw new Error('Expected a non-empty array of numbers');
     }
   } catch (err) {
-    addLog('Bad JSON');
+    setJobError('Enter a non-empty JSON array of numbers, such as [10, 20, 30].');
+    input.focus();
     return;
   }
+  setJobError('');
 
   var btn = document.getElementById('submit-job');
   setButtonLoading(btn, true);
@@ -352,7 +258,7 @@ function handleSubmitJob() {
   var payloadSum = parsedData.reduce(function(sum, val) {
     return sum + (typeof val === 'number' ? val : 0);
   }, 0);
-  var payloadMax = Math.max.apply(null, parsedData.filter(function(v) { return typeof v === 'number'; }));
+  var payloadMax = parsedData.reduce(function(max, val) { return Math.max(max, val); }, -Infinity);
   var intensity = (payloadSize * TuningCoefficients.alpha) + (payloadSum / TuningCoefficients.beta) + (payloadMax / TuningCoefficients.gamma);
   
   dashboard.jobSubmissions.push({
@@ -381,6 +287,7 @@ function handleSubmitJob() {
       addLog('Processing...');
       input.value = '';
       startJobResultCheck();
+      return;
     }
     setButtonLoading(btn, false);
   }).catch(function(err) {
@@ -420,6 +327,8 @@ function startMetricsUpdate() {
 }
 
 function updateMetrics() {
+  if (dashboard.metricsPending) return;
+  dashboard.metricsPending = true;
   fetch(API.metrics)
     .then(function(response) {
       if (!response.ok) {
@@ -428,6 +337,14 @@ function updateMetrics() {
       return response.json();
     })
     .then(function(metrics) {
+      updateEnvironment(metrics.environment);
+      if (metrics.metricsAvailable === false) throw new Error('Load balancer metrics unavailable');
+      var stopped = metrics.lbRunning === false;
+      var healthy = metrics.healthyWorkers || 0;
+      var total = metrics.totalWorkers || 0;
+      setConnection(stopped ? 'bad' : total && healthy === total ? 'good' : 'warn',
+        stopped ? 'Load balancer stopped' : !total ? 'No workers connected' : healthy === total ? 'All workers healthy' : 'Workers need attention');
+      document.getElementById('circuit-status-timestamp').textContent = new Date().toLocaleTimeString('en-GB', { hour12: false });
       var healthyEl = document.getElementById('metric-healthy');
       var totalEl = document.getElementById('metric-total');
       var activeEl = document.getElementById('metric-active');
@@ -459,10 +376,10 @@ function updateMetrics() {
           healthStatus.textContent = 'Load Balancer Stopped';
           healthStatus.classList.remove('ready');
         } else if (metrics.healthyWorkers > 0) {
-          healthStatus.textContent = 'Running (' + metrics.healthyWorkers + '/' + metrics.totalWorkers + ' healthy)';
+          healthStatus.textContent = 'Load balancer running';
           healthStatus.classList.add('ready');
         } else {
-          healthStatus.textContent = 'Load Balancer Running \u2014 waiting for workers...';
+          healthStatus.textContent = 'Load balancer running';
           healthStatus.classList.remove('ready');
         }
       }
@@ -471,8 +388,7 @@ function updateMetrics() {
         Math.round((metrics.healthyWorkers / metrics.totalWorkers) * 100) : 0;
       var healthEl = document.getElementById('health-indicator');
       if (healthEl) {
-        var healthEmoji = healthPercent === 100 ? '🟢' : healthPercent >= 50 ? '🟡' : '🔴';
-        healthEl.textContent = healthEmoji + ' ' + healthPercent + '% health';
+        healthEl.textContent = healthPercent + '% health';
       }
 
       var loadEl = document.getElementById('load-distribution');
@@ -492,10 +408,10 @@ function updateMetrics() {
         dashboard.utilizationHistory.shift();
       }
 
-      var currentJobCount = metrics.activeJobs || 0;
       var now = Date.now();
       var timeDelta = (now - dashboard.lastUpdateTime) / 1000;
-      var completedNow = (metrics.completedJobsTotal || 0) - dashboard.lastCompletedJobsTotal;
+      var completedNow = dashboard.lastCompletedJobsTotal === null ? 0 :
+        (metrics.completedJobsTotal || 0) - dashboard.lastCompletedJobsTotal;
       var throughput = timeDelta > 0 ? Math.max(0, completedNow / timeDelta) : 0;
       
       var payloadBoost = payloadSpike * TuningCoefficients.k_t;
@@ -514,185 +430,101 @@ function updateMetrics() {
         dashboard.queueHistory.shift();
       }
 
-      dashboard.lastJobCount = currentJobCount;
       dashboard.lastCompletedJobsTotal = metrics.completedJobsTotal || 0;
       dashboard.lastUpdateTime = now;
       drawHealthGraph();
       drawThroughputGraph();
       drawQueueGraph();
 
-      var cpuUsage = metrics.loadBalancerCpuUsage || 0;
-      updateBatteryIndicator('cpu', cpuUsage);
-
-      var memoryUsage = metrics.loadBalancerMemoryUsage || (Math.random() * 100 * 0.7 + 10);
-      updateBatteryIndicator('memory', memoryUsage);
-
-      var diskUsage = metrics.loadBalancerDiskUsage || (Math.random() * 100 * 0.6 + 20);
-      updateBatteryIndicator('disk', diskUsage);
+      ['cpu', 'memory', 'disk'].forEach(function(key) {
+        var cap = key.charAt(0).toUpperCase() + key.slice(1);
+        updateBatteryIndicator(key, metrics['loadBalancer' + cap + 'Usage']);
+      });
 
       var systemMetrics = metrics.systemMetrics || {};
-      var processEl = document.getElementById('process-count');
-      if (processEl && systemMetrics.processes) {
-        processEl.textContent = systemMetrics.processes + ' processes';
-      }
+      document.getElementById('process-count').textContent = Number.isFinite(systemMetrics.processes) ? systemMetrics.processes : '—';
+      var network = systemMetrics.network;
+      document.getElementById('network-stats').textContent = network && Number.isFinite(network.bytesIn) && Number.isFinite(network.bytesOut) ?
+        (network.bytesIn / 1048576).toFixed(2) + ' MB ↓ / ' + (network.bytesOut / 1048576).toFixed(2) + ' MB ↑' : '—';
 
-      var networkEl = document.getElementById('network-stats');
-      if (networkEl && systemMetrics.network) {
-        var bytesInMB = (systemMetrics.network.bytesIn / (1024 * 1024)).toFixed(2);
-        var bytesOutMB = (systemMetrics.network.bytesOut / (1024 * 1024)).toFixed(2);
-        networkEl.textContent = bytesInMB + ' MB↓ / ' + bytesOutMB + ' MB↑';
-      }
-
-      updateCircuitBreakers(metrics.circuitBreakerStates || {});
+      updateCircuitBreakers(metrics.circuitBreakerStates || {}, metrics.workers || [], false);
     })
     .catch(function(err) {
       console.error('[Metrics] Fetch failed:', err.message);
-      
-      // Reset metrics to 0 when LB is offline
-      var healthyEl = document.getElementById('metric-healthy');
-      var totalEl = document.getElementById('metric-total');
-      var activeEl = document.getElementById('metric-active');
-      var queuedEl = document.getElementById('metric-queued');
+      setConnection('bad', 'Metrics unavailable');
+      ['metric-healthy', 'metric-total', 'metric-active', 'metric-queued', 'health-indicator',
+        'load-distribution', 'process-count', 'network-stats'].forEach(function(id) {
+        document.getElementById(id).textContent = '—';
+      });
+      var status = document.getElementById('lb-status');
+      status.textContent = 'No current readings';
+      status.classList.remove('ready');
+      ['cpu', 'memory', 'disk'].forEach(function(key) { updateBatteryIndicator(key, null); });
+      dashboard.utilizationHistory.length = dashboard.throughputHistory.length = dashboard.queueHistory.length = 0;
+      dashboard.lastCompletedJobsTotal = null;
+      startGraphAnimation();
+      updateCircuitBreakers({}, [], true);
+    })
+    .finally(function() { dashboard.metricsPending = false; });
+}
 
-      if (healthyEl) healthyEl.textContent = '0';
-      if (totalEl) totalEl.textContent = '0';
-      if (activeEl) activeEl.textContent = '0';
-      if (queuedEl) queuedEl.textContent = '0';
+function updateEnvironment(environment) {
+  var badge = document.getElementById('environment-label');
+  if (!environment || badge.dataset.environment === environment) return;
+  badge.dataset.environment = environment;
+  badge.hidden = false;
+  var hosted = environment === 'simulation';
+  badge.textContent = hosted ? 'Hosted simulation' : 'Local cluster';
+  document.getElementById('environment-description').textContent = hosted ?
+    'This demo simulates workers and host metrics. State can reset when the server restarts.' :
+    'Monitor worker health, trace job activity, and manage the local cluster.';
+  document.getElementById('controls-note').textContent = hosted ?
+    'These controls affect the shared simulation. Do not submit real data.' :
+    'Manage load balancer and worker processes.';
+}
 
-      var healthyTextEl = document.getElementById('text-healthy-workers');
-      var totalTextEl = document.getElementById('text-total-workers');
-      var activeTextEl = document.getElementById('text-active-jobs');
-      var queuedTextEl = document.getElementById('text-queued-jobs');
-
-      if (healthyTextEl) healthyTextEl.textContent = 'workers';
-      if (totalTextEl) totalTextEl.textContent = 'workers';
-      if (activeTextEl) activeTextEl.textContent = 'jobs';
-      if (queuedTextEl) queuedTextEl.textContent = 'jobs';
-
-      var healthStatus = document.getElementById('lb-status');
-      if (healthStatus) {
-        healthStatus.textContent = 'Load Balancer Offline';
-        healthStatus.classList.remove('ready');
-      }
-
-      var healthEl = document.getElementById('health-indicator');
-      if (healthEl) {
-        healthEl.textContent = '🔴 0% health';
-      }
-
-      var loadEl = document.getElementById('load-distribution');
-      if (loadEl) {
-        loadEl.textContent = '~0 jobs/worker (0 total)';
-      }
-
-      // Add zero values to graph histories for visualization of offline state
-      dashboard.utilizationHistory.push(0);
-      if (dashboard.utilizationHistory.length > dashboard.maxHistoryPoints) {
-        dashboard.utilizationHistory.shift();
-      }
-
-      dashboard.throughputHistory.push(0);
-      if (dashboard.throughputHistory.length > dashboard.maxHistoryPoints) {
-        dashboard.throughputHistory.shift();
-      }
-
-      dashboard.queueHistory.push(0);
-      if (dashboard.queueHistory.length > dashboard.maxHistoryPoints) {
-        dashboard.queueHistory.shift();
-      }
-
-      drawHealthGraph();
-      drawThroughputGraph();
-      drawQueueGraph();
-
-      // Reset system metrics when LB is offline
-      var processEl = document.getElementById('process-count');
-      if (processEl) processEl.textContent = '--';
-      var networkEl = document.getElementById('network-stats');
-      if (networkEl) networkEl.textContent = '-- B↓ / -- B↑';
-
-      // Clear circuit breakers when LB is offline
-      updateCircuitBreakers({});
-    });
+function setConnection(state, label) {
+  var badge = document.getElementById('connection-state');
+  if (badge.textContent !== label) badge.textContent = label;
+  badge.dataset.state = state;
 }
 
 function updateBatteryIndicator(type, percent) {
-  var clamped = Math.min(100, Math.max(0, percent || 0));
-  var fillEl = document.getElementById(type + '-battery-fill');
-  var labelEl = document.getElementById(type + '-percent');
-  if (fillEl) {
-    fillEl.style.width = clamped + '%';
-    fillEl.classList.remove('low', 'medium', 'high');
-    if (clamped < 30) {
-      fillEl.classList.add('low');
-    } else if (clamped < 70) {
-      fillEl.classList.add('medium');
-    } else {
-      fillEl.classList.add('high');
-    }
-  }
-  if (labelEl) {
-    labelEl.textContent = Math.round(clamped) + '%';
-  }
+  var clamped = Number.isFinite(percent) ? Math.min(100, Math.max(0, percent)) : null;
+  var fill = document.getElementById(type + '-battery-fill');
+  fill.style.width = (clamped === null ? 0 : clamped) + '%';
+  fill.classList.toggle('medium', clamped !== null && clamped >= 30 && clamped < 70);
+  fill.classList.toggle('high', clamped !== null && clamped >= 70);
+  document.getElementById(type + '-percent').textContent = clamped === null ? '—' : Math.round(clamped) + '%';
 }
 
-function generateUtilizationBar(percent, width) {
-  if (percent === null || percent === undefined) {
-    return { text: '[?????????] N/A', color: '#808080' };
-  }
-  var clamped = Math.min(100, Math.max(0, percent));
-  var filledCount = Math.round((clamped / 100) * (width || 10));
-  var emptyCount = (width || 10) - filledCount;
-  var filled = ''; var empty = '';
-  for (var i = 0; i < filledCount; i++) filled += '|';
-  for (var i = 0; i < emptyCount; i++) empty += ' ';
-  var barText = '[' + filled + empty + '] ' + Math.round(clamped) + '%';
-  var color = clamped < 20 ? '#00AA00' : clamped < 50 ? '#FFFF00' : clamped < 80 ? '#FFA500' : '#FF0000';
-  return { text: barText, color: color };
-}
-
-function updateCircuitBreakers(states) {
+function updateCircuitBreakers(states, workers, unavailable) {
   var container = document.getElementById('circuit-breakers');
-
-  if (!container) return;
-
-  // Update timestamp
-  var timestamp = new Date();
-  var timeStr = timestamp.getHours().toString().padStart(2, '0') + ':' +
-                timestamp.getMinutes().toString().padStart(2, '0') + ':' +
-                timestamp.getSeconds().toString().padStart(2, '0');
-  var timestampEl = document.getElementById('circuit-status-timestamp');
-  if (timestampEl) {
-    timestampEl.textContent = timeStr;
-  }
-
-  if (!states || Object.keys(states).length === 0) {
-    container.innerHTML = '<div class="empty-state">No circuits active</div>';
+  var workerNames = new Map(workers.map(function(worker) { return [worker.id, worker.name]; }));
+  var snapshot = JSON.stringify([states, workers.map(function(worker) { return [worker.id, worker.name]; }), unavailable]);
+  if (container.dataset.snapshot === snapshot) return;
+  container.dataset.snapshot = snapshot;
+  var keys = Object.keys(states);
+  if (!keys.length) {
+    var empty = document.createElement('li');
+    empty.className = 'empty-state';
+    empty.textContent = unavailable ? 'Worker data unavailable.' : 'No workers connected.';
+    container.replaceChildren(empty);
     return;
   }
-
-  var html = '';
-  var keys = Object.keys(states);
-  for (var i = 0; i < keys.length; i++) {
-    var worker = keys[i];
-    var state = states[worker];
-    var statusColor = getStatusColor(state);
-    html += '<div class="circuit-item"><span>' + worker + '</span><span class="circuit-status" style="background: ' + statusColor.bg + '; color: ' + statusColor.text + '">' + state + '</span></div>';
-  }
-  container.innerHTML = html;
-}
-
-function getStatusColor(state) {
-  switch (state) {
-    case 'CLOSED':
-      return { bg: 'rgba(16, 185, 129, 0.2)', text: '#10b981' };
-    case 'OPEN':
-      return { bg: 'rgba(239, 68, 68, 0.2)', text: '#ef4444' };
-    case 'HALF_OPEN':
-      return { bg: 'rgba(245, 158, 11, 0.2)', text: '#f59e0b' };
-    default:
-      return { bg: 'rgba(100, 116, 139, 0.2)', text: '#cbd5e1' };
-  }
+  var rows = keys.map(function(id) {
+    var row = document.createElement('li');
+    row.className = 'circuit-item';
+    var name = document.createElement('span');
+    name.textContent = workerNames.get(id) || id;
+    var state = document.createElement('span');
+    state.className = 'badge circuit-status';
+    state.dataset.circuit = { CLOSED: 'closed', HALF_OPEN: 'half-open', OPEN: 'open' }[states[id]] || 'unknown';
+    state.textContent = state.dataset.circuit === 'unknown' ? 'Unknown' : states[id];
+    row.append(name, document.createTextNode(' '), state);
+    return row;
+  });
+  container.replaceChildren.apply(container, rows);
 }
 
 function startGraphAnimation() {
@@ -702,150 +534,60 @@ function startGraphAnimation() {
 }
 
 function drawHealthGraph() {
-  var canvas = document.getElementById('health-graph');
-  if (!canvas) return;
-  var w = canvas.offsetWidth || canvas.width;
-  var h = canvas.offsetHeight || canvas.height;
-  if (!w || !h) return;
-  canvas.width = w;
-  canvas.height = h;
-  var ctx = canvas.getContext('2d');
-  
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, w, h);
-  
-  if (dashboard.utilizationHistory.length === 0) return;
-  
-  ctx.strokeStyle = '#22c55e';
-  ctx.lineWidth = 2.5;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  
-  var pointSpacing = w / (dashboard.maxHistoryPoints - 1 || 1);
-  var startX = w - (dashboard.utilizationHistory.length - 1) * pointSpacing;
-  
-  for (var i = 0; i < dashboard.utilizationHistory.length; i++) {
-    var x = startX + i * pointSpacing;
-    var y = h - (dashboard.utilizationHistory[i] / 100) * h;
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
-  }
-  
-  ctx.stroke();
-  
-  ctx.fillStyle = 'rgba(34, 197, 94, 0.15)';
-  ctx.lineTo(w, h);
-  ctx.lineTo(startX, h);
-  ctx.closePath();
-  ctx.fill();
-  
-  ctx.fillStyle = '#6a85a8';
-  ctx.font = '11px Arial';
-  ctx.textAlign = 'right';
-  ctx.fillText('100%', w - 4, 12);
-  ctx.fillText('0%', w - 4, h - 2);
+  drawTrend('health', dashboard.utilizationHistory, 100, '#7be1c5', '%', 0);
 }
 
 function drawThroughputGraph() {
-  var canvas = document.getElementById('throughput-graph');
-  if (!canvas || !dashboard.throughputHistory) return;
-  var w = canvas.offsetWidth || canvas.width;
-  var h = canvas.offsetHeight || canvas.height;
-  if (!w || !h) return;
-  canvas.width = w;
-  canvas.height = h;
-  var ctx = canvas.getContext('2d');
-  
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, w, h);
-  
-  if (dashboard.throughputHistory.length === 0) return;
-  
-  ctx.strokeStyle = '#22c55e';
-  ctx.lineWidth = 2.5;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  
-  var pointSpacing = w / (dashboard.maxHistoryPoints - 1 || 1);
-  var startX = w - (dashboard.throughputHistory.length - 1) * pointSpacing;
-  var maxThroughput = Math.max(TuningCoefficients.minThroughput, Math.max.apply(null, dashboard.throughputHistory)) || TuningCoefficients.minThroughput;
-  
-  for (var i = 0; i < dashboard.throughputHistory.length; i++) {
-    var x = startX + i * pointSpacing;
-    var y = h - (dashboard.throughputHistory[i] / maxThroughput) * h;
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
-  }
-  
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(34, 197, 94, 0.15)';
-  ctx.lineTo(w, h);
-  ctx.lineTo(startX, h);
-  ctx.closePath();
-  ctx.fill();
-
-  ctx.fillStyle = '#6a85a8';
-  ctx.font = '11px Arial';
-  ctx.textAlign = 'right';
-  ctx.fillText(maxThroughput.toFixed(1) + '/s', w - 4, 12);
-  ctx.fillText('0', w - 4, h - 2);
+  drawTrend('throughput', dashboard.throughputHistory, TuningCoefficients.minThroughput, '#a1baff', ' jobs/s', 1);
 }
 
 function drawQueueGraph() {
-  var canvas = document.getElementById('queue-graph');
-  if (!canvas || !dashboard.queueHistory) return;
-  var w = canvas.offsetWidth || canvas.width;
-  var h = canvas.offsetHeight || canvas.height;
-  if (!w || !h) return;
-  canvas.width = w;
-  canvas.height = h;
-  var ctx = canvas.getContext('2d');
-  
-  ctx.fillStyle = '#000000';
-  ctx.fillRect(0, 0, w, h);
-  
-  if (dashboard.queueHistory.length === 0) return;
-  
-  ctx.strokeStyle = '#f59e0b';
-  ctx.lineWidth = 2.5;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  
-  var pointSpacing = w / (dashboard.maxHistoryPoints - 1 || 1);
-  var startX = w - (dashboard.queueHistory.length - 1) * pointSpacing;
-  var maxQueue = Math.max(TuningCoefficients.minQueue, Math.max.apply(null, dashboard.queueHistory)) || TuningCoefficients.minQueue;
-  
-  for (var i = 0; i < dashboard.queueHistory.length; i++) {
-    var x = startX + i * pointSpacing;
-    var y = h - (dashboard.queueHistory[i] / maxQueue) * h;
-    if (i === 0) {
-      ctx.moveTo(x, y);
-    } else {
-      ctx.lineTo(x, y);
-    }
-  }
-  
-  ctx.stroke();
-  ctx.fillStyle = 'rgba(245, 158, 11, 0.15)';
-  ctx.lineTo(w, h);
-  ctx.lineTo(startX, h);
-  ctx.closePath();
-  ctx.fill();
+  drawTrend('queue', dashboard.queueHistory, TuningCoefficients.minQueue, '#f4cc8d', ' jobs', 0);
+}
 
-  ctx.fillStyle = '#6a85a8';
-  ctx.font = '11px Arial';
-  ctx.textAlign = 'right';
-  ctx.fillText(maxQueue.toFixed(0), w - 4, 12);
-  ctx.fillText('0', w - 4, h - 2);
+function drawTrend(name, samples, minimumScale, color, unit, precision) {
+  var canvas = document.getElementById(name + '-graph');
+  var value = document.getElementById('chart-' + name + '-value');
+  value.textContent = samples.length ? samples[samples.length - 1].toFixed(precision) + unit : '—';
+  var width = canvas.clientWidth;
+  var height = canvas.clientHeight;
+  if (!width || !height) return;
+  var dpr = window.devicePixelRatio || 1;
+  if (canvas.width !== Math.round(width * dpr)) canvas.width = Math.round(width * dpr);
+  if (canvas.height !== Math.round(height * dpr)) canvas.height = Math.round(height * dpr);
+  var ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, width, height);
+  var top = 7, bottom = height - 7, right = width - 4;
+  ctx.strokeStyle = '#344361';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  [top, (top + bottom) / 2, bottom].forEach(function(y) { ctx.moveTo(0, y); ctx.lineTo(width, y); });
+  ctx.stroke();
+  if (!samples.length) return;
+  var scale = Math.max.apply(null, [minimumScale].concat(samples));
+  var step = right / Math.max(1, dashboard.maxHistoryPoints - 1);
+  var start = right - (samples.length - 1) * step;
+  var lastY = bottom;
+  ctx.beginPath();
+  samples.forEach(function(val, i) {
+    lastY = bottom - Math.max(0, val) / scale * (bottom - top);
+    if (i === 0) ctx.moveTo(start, lastY);
+    else ctx.lineTo(start + i * step, lastY);
+  });
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.stroke();
+  ctx.lineTo(right, bottom);
+  ctx.lineTo(start, bottom);
+  ctx.closePath();
+  ctx.fillStyle = color + '24';
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(right, lastY, 2.5, 0, 2 * Math.PI);
+  ctx.fillStyle = color;
+  ctx.fill();
 }
 
 function startJobResultCheck() {
@@ -860,8 +602,8 @@ function startJobResultCheck() {
     checkCount++;
 
     if (checkCount > maxChecks) {
-      addLog('Job timed out');
-      clearInterval(dashboard.jobResultCheckInterval);
+      addLog('Still waiting for a result. The job may still be queued.');
+      finishJobCheck();
       return;
     }
 
@@ -881,12 +623,21 @@ function startJobResultCheck() {
           output: job.result,
           timestamp: new Date().toLocaleTimeString()
         });
-        clearInterval(dashboard.jobResultCheckInterval);
+        finishJobCheck();
+      } else if (job.status === 'failed' || job.status === 'cancelled') {
+        addLog('Job ' + job.status + (job.error ? ': ' + job.error : ''));
+        finishJobCheck();
       }
     }).catch(function(err) {
       console.error('Error checking job result:', err);
     });
   }, 500);
+}
+
+function finishJobCheck() {
+  clearInterval(dashboard.jobResultCheckInterval);
+  dashboard.jobResultCheckInterval = null;
+  setButtonLoading(document.getElementById('submit-job'), false);
 }
 
 // ==================== UTILITY FUNCTIONS ====================
@@ -895,41 +646,31 @@ function addLog(message, type = 'info') {
   const terminal = document.getElementById('job-results');
   if (!terminal) return;
 
-  terminal.style.color = '';
-
   const timestamp = new Date().toLocaleTimeString();
   const prefix = `[${timestamp}]`;
 
   const newLine = `${prefix} ${message}\n`;
-  terminal.textContent += newLine;
+  if (!terminal.dataset.hasOutput) {
+    terminal.replaceChildren();
+    terminal.dataset.hasOutput = 'true';
+  }
+  terminal.append(document.createTextNode(newLine));
   terminal.scrollTop = terminal.scrollHeight;
 }
 
 function clearJobResults() {
   const terminal = document.getElementById('job-results');
   if (terminal) {
-    terminal.textContent = 'Ready to dispatch jobs...\n';
-    terminal.style.color = '#22c55e';
+    terminal.textContent = 'Ready to submit jobs…';
+    delete terminal.dataset.hasOutput;
   }
 }
 
 function setButtonLoading(button, isLoading) {
-  if (isLoading) {
-    button.disabled = true;
-    button.style.opacity = '0.6';
-    if (!button.dataset.originalText) {
-      button.dataset.originalText = button.textContent.trim();
-    }
-    if (button.dataset.originalText.length > 2) {
-      button.textContent = 'Loading...';
-    }
-  } else {
-    button.disabled = false;
-    button.style.opacity = '1';
-    if (button.dataset.originalText) {
-      button.textContent = button.dataset.originalText;
-    }
-  }
+  button.disabled = isLoading;
+  button.setAttribute('aria-busy', String(isLoading));
+  if (!button.dataset.originalText) button.dataset.originalText = button.textContent.trim();
+  button.textContent = isLoading ? 'Working…' : button.dataset.originalText;
 }
 
 // cleanup on page unload

@@ -3,55 +3,205 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#101827">
     <title>ClusterOS Dashboard</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Open+Sans:ital,wght@0,300;0,400;0,500;0,600;0,700;1,300;1,400;1,500;1,600;1,700&display=swap" rel="stylesheet">
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
     <link rel="stylesheet" href="dashboard.css">
+    <script src="/dashboard-client.js" defer></script>
 </head>
 <body>
-    <div class="dashboard-container">
-        <!-- Banner -->
-        <div class="banner-section">
-            <img src="assets/banner.svg" alt="ClusterOS Banner" class="banner-image">
+    <a class="skip-link" href="#main">Skip to dashboard</a>
+    <header class="topbar">
+        <div class="shell topbar-inner">
+            <a class="brand" href="#overview" aria-label="ClusterOS overview">
+                <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="9" fill="currentColor"/><path d="M16 8.5 23.5 13v7L16 24.5 8.5 20v-7L16 8.5Zm0 0v8m7.5-3.5L16 16.5 8.5 13m7.5 3.5v8" fill="none" stroke="#111b2c" stroke-width="1.65" stroke-linejoin="round"/></svg>
+                <span>Cluster<span class="brand-accent">OS</span></span>
+            </a>
+            <nav class="topnav" aria-label="Dashboard sections">
+                <a href="#overview">Overview</a>
+                <a href="#workers">Workers</a>
+                <a href="#jobs">Jobs</a>
+                <a href="#controls">Controls</a>
+            </nav>
+            <div class="utility">
+                <button id="info-panel-toggle" class="button button-quiet" type="button" aria-haspopup="dialog" aria-controls="info-side-panel">Architecture</button>
+                <button id="tuning-panel-toggle" class="button button-secondary" type="button" aria-haspopup="dialog" aria-controls="tuning-side-panel">Tuning</button>
+            </div>
+        </div>
+    </header>
+
+    <main id="main" class="shell dashboard">
+        <section id="overview" class="overview" aria-labelledby="page-title">
+            <div class="hero">
+                <div class="hero-copy">
+                    <div class="hero-meta">
+                        <span class="eyebrow">CLUSTER OPERATIONS</span>
+                        <span id="environment-label" class="badge mode" hidden></span>
+                    </div>
+                    <h1 id="page-title">Cluster overview</h1>
+                    <p id="environment-description">Monitor worker health, trace job activity, and manage the cluster.</p>
+                    <div class="hero-status">
+                        <span id="connection-state" class="badge connection" data-state="pending" role="status">Connecting</span>
+                        <span class="timestamp">Last update <span id="circuit-status-timestamp">--:--:--</span></span>
+                    </div>
+                </div>
+                <svg class="topology" viewBox="0 0 404 174" fill="none" aria-hidden="true">
+                    <defs><pattern id="dots" width="15" height="15" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#7c9ae1" opacity=".38"/></pattern><linearGradient id="fade"><stop stop-color="#fff" stop-opacity="0"/><stop offset=".28" stop-color="#fff"/></linearGradient><mask id="fademask"><rect width="404" height="174" fill="url(#fade)"/></mask></defs>
+                    <g mask="url(#fademask)"><rect width="404" height="174" fill="url(#dots)"/><path d="M24 88h136m59 0h52m0 0v-49h50m-50 49h50m-50 0v49h50" stroke="#6985d4" stroke-width="1.6"/><path d="M42 88h116" stroke="#91baff" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round"/>
+                    <circle cx="189" cy="88" r="41" stroke="#7199fb" stroke-dasharray="3 5" opacity=".65"/><rect x="165" y="64" width="48" height="48" rx="12" fill="#334c82" stroke="#91baff"/><path d="m189 76 10 6v12l-10 6-10-6V82l10-6Zm0 0v12m10-6-10 6-10-6m10 6v12" stroke="#b6d0ff" stroke-width="1.5" stroke-linejoin="round"/>
+                    <g stroke="#7c9dea" fill="#20345a"><rect x="321" y="25" width="52" height="28" rx="7"/><rect x="321" y="74" width="52" height="28" rx="7"/><rect x="321" y="123" width="52" height="28" rx="7"/></g>
+                    <path d="M333 39h18m-18 49h18m-18 49h18" stroke="#a7bdf0" stroke-width="2" stroke-linecap="round"/><g fill="#7bb2fc"><circle cx="362" cy="39" r="2"/><circle cx="362" cy="88" r="2"/><circle cx="362" cy="137" r="2"/></g></g>
+                </svg>
+            </div>
+            <div class="section-heading">
+                <h2 id="metrics-title">Cluster Metrics</h2>
+                <span>Current worker and job counts</span>
+            </div>
+            <div class="metrics-container" aria-labelledby="metrics-title">
+                <div class="metric-card" data-metric="healthy">
+                    <div class="metric-card-top"><span class="metric-header">Healthy workers</span><span class="metric-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 10h4l2-5 3 10 3-5h4"/></svg></span></div>
+                    <div class="metric-value" id="metric-healthy">—</div>
+                    <div class="metric-subtext" id="text-healthy-workers">workers</div>
+                </div>
+                <div class="metric-card" data-metric="total">
+                    <div class="metric-card-top"><span class="metric-header">Total workers</span><span class="metric-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 3h14v6H3zM3 11h14v6H3zM6 6h1m-1 8h1"/></svg></span></div>
+                    <div class="metric-value" id="metric-total">—</div>
+                    <div class="metric-subtext" id="text-total-workers">workers</div>
+                </div>
+                <div class="metric-card" data-metric="active">
+                    <div class="metric-card-top"><span class="metric-header">Active jobs</span><span class="metric-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m11 2-7 10h5l-1 6 8-10h-5l1-6z"/></svg></span></div>
+                    <div class="metric-value" id="metric-active">—</div>
+                    <div class="metric-subtext" id="text-active-jobs">jobs</div>
+                </div>
+                <div class="metric-card" data-metric="queued">
+                    <div class="metric-card-top"><span class="metric-header">Queued jobs</span><span class="metric-icon"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 4h11M6 10h11M6 16h11M3 4h.1M3 10h.1M3 16h.1"/></svg></span></div>
+                    <div class="metric-value" id="metric-queued">—</div>
+                    <div class="metric-subtext" id="text-queued-jobs">jobs</div>
+                </div>
+            </div>
+        </section>
+
+        <div class="telemetry-grid">
+            <section class="panel" aria-labelledby="activity-title">
+                <div class="panel-header">
+                    <div><h2 id="activity-title">Cluster Activity</h2><p>Trends include simulated load from job payloads.</p></div>
+                    <span class="badge period">Last 60 readings</span>
+                </div>
+                <div class="charts">
+                    <figure class="chart chart-health">
+                        <figcaption>Utilization</figcaption>
+                        <div class="chart-value" id="chart-health-value">—</div>
+                        <canvas id="health-graph" width="240" height="81" aria-hidden="true"></canvas>
+                    </figure>
+                    <figure class="chart chart-throughput">
+                        <figcaption>Throughput</figcaption>
+                        <div class="chart-value" id="chart-throughput-value">—</div>
+                        <canvas id="throughput-graph" width="240" height="81" aria-hidden="true"></canvas>
+                    </figure>
+                    <figure class="chart chart-queue">
+                        <figcaption>Queue depth</figcaption>
+                        <div class="chart-value" id="chart-queue-value">—</div>
+                        <canvas id="queue-graph" width="240" height="81" aria-hidden="true"></canvas>
+                    </figure>
+                </div>
+            </section>
+            <section class="panel health-panel" aria-labelledby="health-title">
+                <div class="panel-header"><div><h2 id="health-title">System Health</h2><p>Load balancer and host resources</p></div></div>
+                <div id="system-health">
+                    <div class="health-summary"><span id="lb-status">Waiting for Load Balancer...</span><span id="health-indicator">—</span></div>
+                    <div class="bars">
+                        <div class="hbar-row">
+                            <span>CPU</span><div class="hbar-track" aria-hidden="true"><div class="hbar-fill" id="cpu-battery-fill"></div></div>
+                            <span class="hbar-percent" id="cpu-percent">—</span>
+                        </div>
+                        <div class="hbar-row">
+                            <span>Memory</span><div class="hbar-track" aria-hidden="true"><div class="hbar-fill" id="memory-battery-fill"></div></div>
+                            <span class="hbar-percent" id="memory-percent">—</span>
+                        </div>
+                        <div class="hbar-row">
+                            <span>Disk</span><div class="hbar-track" aria-hidden="true"><div class="hbar-fill" id="disk-battery-fill"></div></div>
+                            <span class="hbar-percent" id="disk-percent">—</span>
+                        </div>
+                    </div>
+                    <dl class="health-facts">
+                        <div><dt>Processes</dt><dd id="process-count">—</dd></div>
+                        <div><dt>Network</dt><dd id="network-stats">—</dd></div>
+                        <div><dt>Load</dt><dd id="load-distribution">—</dd></div>
+                    </dl>
+                </div>
+            </section>
         </div>
 
-        <!-- Header -->
-        <header class="header">
-            <div class="header-content">
-                <button id="tuning-panel-toggle" class="tuning-toggle-btn" title="Open Dynamic Tuning Panel">☰</button>
-                <div class="logo-section">
-                    <h2 style="margin: 0; color: #1a202c; font-size: 20px;">Dashboard</h2>
-                    <p style="margin: 5px 0 0 0; color: #374151; font-size: 12px;">Real-time cluster monitoring and control</p>
+        <div class="work-grid">
+            <section id="workers" class="panel circuit-panel" aria-labelledby="workers-title">
+                <div class="panel-header"><div><h2 id="workers-title">Worker Health</h2><p>Circuit breaker states for each worker</p></div></div>
+                <div class="worker-body">
+                    <div class="legend" aria-label="Circuit breaker state legend">
+                        <span class="badge circuit-status" data-circuit="closed">Closed · Healthy</span>
+                        <span class="badge circuit-status" data-circuit="half-open">Half-open · Recovering</span>
+                        <span class="badge circuit-status" data-circuit="open">Open · Failed</span>
+                    </div>
+                    <div class="worker-labels" aria-hidden="true"><span>Worker</span><span>Circuit state</span></div>
+                    <ul id="circuit-breakers" class="circuit-list"><li class="empty-state">Waiting for worker data…</li></ul>
                 </div>
-                <button id="info-panel-toggle" class="info-toggle-btn" title="Architecture & Key Concepts">ℹ</button>
+            </section>
+            <section id="jobs" class="panel job-panel" aria-labelledby="jobs-title">
+                <div class="panel-header"><div><h2 id="jobs-title">Submit Job</h2><p>Send a numeric array to the cluster and see the result.</p></div></div>
+                <div class="panel-body">
+                    <form id="job-form" novalidate>
+                        <label for="job-data" class="form-label">Job Payload (JSON Array)</label>
+                        <textarea id="job-data" placeholder="[1, 2, 3]" rows="3" spellcheck="false" aria-describedby="job-hint job-error"></textarea>
+                        <p id="job-hint" class="form-hint">The demo doubles each number. <button type="button" id="job-example" class="text-button">Use [10, 20, 30]</button></p>
+                        <p id="job-error" class="form-error" role="alert" hidden></p>
+                        <button id="submit-job" class="button button-primary" type="submit">Dispatch Job</button>
+                    </form>
+                    <div class="output-section">
+                        <div class="output-header"><span id="results-label">Results</span><button id="clear-output" class="button button-quiet" type="button" aria-label="Clear job results">Clear</button></div>
+                        <pre id="job-results" class="terminal" role="log" aria-labelledby="results-label">Ready to submit jobs…</pre>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <section id="controls" class="panel controls-panel" aria-labelledby="controls-title">
+            <div class="panel-header"><div><h2 id="controls-title">System Controls</h2><p id="controls-note">Manage load balancer and worker processes.</p></div></div>
+            <div class="panel-body control-groups">
+                <div class="control-section"><h3>Load balancer</h3><div class="button-row">
+                    <button id="start-lb" class="button button-secondary" type="button">Start Load Balancer</button>
+                    <button id="stop-lb" class="button button-danger" type="button">Stop Load Balancer</button>
+                </div></div>
+                <div class="control-section"><h3>Workers</h3><div class="button-row">
+                    <button id="add-worker" class="button button-secondary" type="button">Add Worker</button>
+                    <button id="remove-worker" class="button button-danger" type="button">Remove Worker</button>
+                </div></div>
             </div>
-            
-            <!-- Side Panel: Dynamic Tuning -->
-            <aside id="tuning-side-panel" class="tuning-side-panel">
+            <p id="control-feedback" class="control-feedback" role="status"></p>
+        </section>
+        <footer class="footer"><span>ClusterOS</span><span>Distributed systems lab</span></footer>
+    </main>
+    <dialog id="tuning-side-panel" class="drawer" aria-labelledby="tuning-title">
                 <div class="tuning-panel-header">
-                    <h2>Dynamic Tuning</h2>
-                    <button id="tuning-panel-close" class="tuning-panel-close-btn">✕</button>
+                    <h2 id="tuning-title">Dynamic Tuning</h2>
+                    <button id="tuning-panel-close" class="icon-button" type="button" aria-label="Close tuning" autofocus>✕</button>
                 </div>
                 <div class="tuning-panel-content">
-                    <div style="font-size: 11px; color: #64748B; margin-bottom: 15px;">Adjust coefficients in real-time to change graph behavior dynamically</div>
+                    <p class="drawer-intro">Adjust coefficients in real-time to change graph behavior dynamically.</p>
                     
                     <div class="tuning-grid">
                         <div class="tuning-section">
                             <h3>Graph Response</h3>
                             <div class="tuning-input">
-                                <label>w_u (Utilization Weight)</label>
+                                <label for="tuning-w_u">w_u (Utilization Weight)</label>
                                 <input type="range" id="tuning-w_u" min="0.5" max="3" step="0.1" value="1.5">
                                 <span class="tuning-value" id="tuning-w_u-value">1.5</span>
                             </div>
                             <div class="tuning-input">
-                                <label>k_t (Throughput Boost)</label>
+                                <label for="tuning-k_t">k_t (Throughput Boost)</label>
                                 <input type="range" id="tuning-k_t" min="5" max="50" step="1" value="25">
                                 <span class="tuning-value" id="tuning-k_t-value">25</span>
                             </div>
                             <div class="tuning-input">
-                                <label>k_q (Queue Impact)</label>
+                                <label for="tuning-k_q">k_q (Queue Impact)</label>
                                 <input type="range" id="tuning-k_q" min="5" max="50" step="1" value="20">
                                 <span class="tuning-value" id="tuning-k_q-value">20</span>
                             </div>
@@ -60,17 +210,17 @@
                         <div class="tuning-section">
                             <h3>Payload Intensity</h3>
                             <div class="tuning-input">
-                                <label>α (Size Weight)</label>
+                                <label for="tuning-alpha">α (Size Weight)</label>
                                 <input type="range" id="tuning-alpha" min="1" max="20" step="1" value="5">
                                 <span class="tuning-value" id="tuning-alpha-value">5</span>
                             </div>
                             <div class="tuning-input">
-                                <label>β (Sum Divisor)</label>
+                                <label for="tuning-beta">β (Sum Divisor)</label>
                                 <input type="range" id="tuning-beta" min="10" max="200" step="5" value="50">
                                 <span class="tuning-value" id="tuning-beta-value">50</span>
                             </div>
                             <div class="tuning-input">
-                                <label>γ (Max Divisor)</label>
+                                <label for="tuning-gamma">γ (Max Divisor)</label>
                                 <input type="range" id="tuning-gamma" min="5" max="100" step="1" value="20">
                                 <span class="tuning-value" id="tuning-gamma-value">20</span>
                             </div>
@@ -79,252 +229,89 @@
                         <div class="tuning-section">
                             <h3>Time Windows (ms)</h3>
                             <div class="tuning-input">
-                                <label>Spike Window</label>
+                                <label for="tuning-recentJobWindow">Spike Window</label>
                                 <input type="range" id="tuning-recentJobWindow" min="500" max="5000" step="250" value="2000">
                                 <span class="tuning-value" id="tuning-recentJobWindow-value">2000</span>
                             </div>
                             <div class="tuning-input">
-                                <label>Max Job Age</label>
+                                <label for="tuning-maxJobAge">Max Job Age</label>
                                 <input type="range" id="tuning-maxJobAge" min="5000" max="30000" step="1000" value="10000">
                                 <span class="tuning-value" id="tuning-maxJobAge-value">10000</span>
                             </div>
                         </div>
                     </div>
 
-                    <div style="margin-top: 20px; padding-top: 15px; border-top: 1px solid #E2E8F0;">
-                        <button id="tuning-reset" class="btn btn-secondary" style="width: 100%; background: #F1F5F9; color: #1E293B; border: 1px solid #E2E8F0; margin-top: 0; padding: 10px;">Reset to Defaults</button>
+                    <div>
+                        <button id="tuning-reset" class="button button-secondary">Reset to Defaults</button>
                     </div>
                 </div>
-            </aside>
+    </dialog>
 
-            <aside id="info-side-panel" class="tuning-side-panel info-side-panel">
+    <dialog id="info-side-panel" class="drawer" aria-labelledby="info-title">
                 <div class="tuning-panel-header">
-                    <h2>Architecture & Key Concepts</h2>
-                    <button id="info-panel-close" class="tuning-panel-close-btn">✕</button>
+                    <h2 id="info-title">Architecture & Key Concepts</h2>
+                    <button id="info-panel-close" class="icon-button" type="button" aria-label="Close architecture" autofocus>✕</button>
                 </div>
                 <div class="tuning-panel-content">
-                    <div style="font-size: 11px; color: #64748B; margin-bottom: 15px;">Core distributed systems patterns and runtime mechanisms powering ClusterOS</div>
+                    <p class="drawer-intro">Core distributed systems patterns and runtime mechanisms powering ClusterOS.</p>
                     <div class="tuning-grid">
                         <div class="tuning-section">
                             <h3>DNS Routing</h3>
-                            <div style="font-size: 12px; color: #374151; line-height: 1.7;">
+                            <div>
                                 <strong>Service Discovery and Single System Image</strong><br/>
                                 The DNS router provides one entry point for clients, maintains a registry of load balancers, and supports transparent routing so the cluster behaves like one logical system.
                             </div>
                         </div>
                         <div class="tuning-section">
                             <h3>Load Balancer Kernel</h3>
-                            <div style="font-size: 12px; color: #374151; line-height: 1.7;">
+                            <div>
                                 <strong>Priority Queue and Dispatch</strong><br/>
                                 The kernel receives requests, orders work by priority, and dispatches jobs to healthy workers while coordinating retries, aggregation, and metrics.
                             </div>
                         </div>
                         <div class="tuning-section">
                             <h3>Failure Detection</h3>
-                            <div style="font-size: 12px; color: #374151; line-height: 1.7;">
+                            <div>
                                 <strong>Phi-Suspicion</strong><br/>
                                 Heartbeat intervals are analyzed with a phi-accrual detector so the system can adapt to network delay and identify unhealthy workers without relying on rigid timeouts.
                             </div>
                         </div>
                         <div class="tuning-section">
                             <h3>Circuit Breaker</h3>
-                            <div style="font-size: 12px; color: #374151; line-height: 1.7;">
+                            <div>
                                 Isolates failing workers across three states, Closed, Open, and Half-Open, to prevent local errors from causing cascading system-wide failures.
                             </div>
                         </div>
                         <div class="tuning-section">
                             <h3>Scheduling</h3>
-                            <div style="font-size: 12px; color: #374151; line-height: 1.7;">
+                            <div>
                                 <strong>Client Affinity and Least-Load Routing</strong><br/>
                                 The scheduler keeps sticky client-to-worker affinity when possible, then falls back to healthy least-loaded nodes when the preferred worker is unavailable.
                             </div>
                         </div>
                         <div class="tuning-section">
                             <h3>Lamport Clocks</h3>
-                            <div style="font-size: 12px; color: #374151; line-height: 1.7;">
+                            <div>
                                 <strong>Logical Time Ordering</strong><br/>
                                 Logical timestamps preserve causal ordering across distributed messages without requiring synchronized wall-clock time between components.
                             </div>
                         </div>
                         <div class="tuning-section">
                             <h3>Job Aggregation</h3>
-                            <div style="font-size: 12px; color: #374151; line-height: 1.7;">
+                            <div>
                                 <strong>MapReduce</strong><br/>
                                 Employs a divide-and-conquer strategy where tasks are partitioned for parallel processing and then reassembled to provide a consistent, ordered result to the client.
                             </div>
                         </div>
                         <div class="tuning-section">
                             <h3>Observability</h3>
-                            <div style="font-size: 12px; color: #374151; line-height: 1.7;">
+                            <div>
                                 <strong>Metrics and Runtime Control</strong><br/>
                                 The dashboard and metrics server expose live cluster health, queue depth, throughput, circuit breaker states, and host resource usage for real-time monitoring.
                             </div>
                         </div>
                     </div>
                 </div>
-            </aside>
-        </header>
-
-        <!-- Main Content -->
-        <main class="main-grid">
-            <!-- Controls Panel -->
-            <section class="panel controls-panel">
-                <div class="panel-header">
-                    <h2>System Controls</h2>
-                </div>
-                <div class="panel-body">
-                    <div class="control-section">
-                        <h3>Load Balancer</h3>
-                        <div class="button-row">
-                            <button id="start-lb" class="btn btn-success" data-action="start-lb">Start Load Balancer</button>
-                            <button id="stop-lb" class="btn btn-danger btn-circular" data-action="stop-lb" title="Stop Load Balancer">⏹</button>
-                        </div>
-                    </div>
-                    <div class="control-section">
-                        <h3>Workers</h3>
-                        <div class="button-row">
-                            <button id="add-worker" class="btn btn-primary" data-action="add-worker">Add Worker</button>
-                            <button id="remove-worker" class="btn btn-warning btn-circular" data-action="remove-worker" title="Remove Worker">✕</button>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Metrics Panel -->
-            <section class="panel metrics-panel">
-                <div class="panel-header">
-                    <h2>Cluster Metrics</h2>
-                </div>
-                <div class="panel-body">
-                    <div class="metrics-container">
-                        <div class="metric-card">
-                            <div class="metric-header">Healthy</div>
-                            <div class="metric-value" id="metric-healthy">0</div>
-                            <div class="metric-subtext" id="text-healthy-workers">workers</div>
-                        </div>
-                        <div class="metric-card">
-                            <div class="metric-header">Total</div>
-                            <div class="metric-value" id="metric-total">0</div>
-                            <div class="metric-subtext" id="text-total-workers">workers</div>
-                        </div>
-                        <div class="metric-card">
-                            <div class="metric-header">Active</div>
-                            <div class="metric-value" id="metric-active">0</div>
-                            <div class="metric-subtext" id="text-active-jobs">jobs</div>
-                        </div>
-                        <div class="metric-card">
-                            <div class="metric-header">Queued</div>
-                            <div class="metric-value" id="metric-queued">0</div>
-                            <div class="metric-subtext" id="text-queued-jobs">jobs</div>
-                        </div>
-                    </div>
-                    <div style="margin-top: 15px; padding-top: 15px; border-top: 1px solid #2a3f5f;">
-                        <h3 style="margin: 0 0 10px 0; font-size: 17px; color: #1a202c;">System Health</h3>
-                        <div style="display: flex; gap: 15px; flex-wrap: wrap;">
-                            <!-- Utilization Graph -->
-                            <div style="flex: 1; min-width: 220px;">
-                                <div style="font-size: 15px; color: #6b7280; margin-bottom: 8px; margin-left: 2px;">Cluster Utilization %</div>
-                                <div style="margin: 0;">
-                                    <canvas id="health-graph" width="200" height="150" style="background: #1a1a1a; border-radius: 0; margin: 0; padding: 0; display: block; width: 100%;"></canvas>
-                                </div>
-                            </div>
-                            <!-- Throughput Graph -->
-                            <div style="flex: 1; min-width: 220px;">
-                                <div style="font-size: 15px; color: #6b7280; margin-bottom: 8px; margin-left: 2px;">Request Throughput (jobs/sec)</div>
-                                <div style="margin: 0;">
-                                    <canvas id="throughput-graph" width="200" height="150" style="background: #1a1a1a; border-radius: 0; margin: 0; padding: 0; display: block; width: 100%;"></canvas>
-                                </div>
-                            </div>
-                            <!-- Queue Depth Graph -->
-                            <div style="flex: 1; min-width: 220px;">
-                                <div style="font-size: 15px; color: #6b7280; margin-bottom: 8px; margin-left: 2px;">Queue Depth (pending jobs)</div>
-                                <div style="margin: 0;">
-                                    <canvas id="queue-graph" width="200" height="150" style="background: #1a1a1a; border-radius: 0; margin: 0; padding: 0; display: block; width: 100%;"></canvas>
-                                </div>
-                            </div>
-                        </div>
-                        <div id="system-health" style="font-size: 16px; color: #374151; line-height: 1.6; margin-top: 15px;">
-                            <div><strong>Status:</strong> <span id="lb-status" style="color: #374151;">Waiting for Load Balancer...</span></div>
-                            <div><strong>Health:</strong> <span id="health-indicator">--</span></div>
-
-                            <!-- Horizontal Bar Indicators -->
-                            <div style="margin-top: 20px; display: flex; flex-direction: column; gap: 10px;">
-                                <div class="hbar-row">
-                                    <div class="hbar-label"><strong>CPU Usage:</strong></div>
-                                    <div class="hbar-track"><div class="hbar-fill" id="cpu-battery-fill"></div></div>
-                                    <div class="hbar-percent" id="cpu-percent">0%</div>
-                                </div>
-                                <div class="hbar-row">
-                                    <div class="hbar-label"><strong>Memory Usage:</strong></div>
-                                    <div class="hbar-track"><div class="hbar-fill" id="memory-battery-fill"></div></div>
-                                    <div class="hbar-percent" id="memory-percent">0%</div>
-                                </div>
-                                <div class="hbar-row">
-                                    <div class="hbar-label"><strong>Disk Usage:</strong></div>
-                                    <div class="hbar-track"><div class="hbar-fill" id="disk-battery-fill"></div></div>
-                                    <div class="hbar-percent" id="disk-percent">0%</div>
-                                </div>
-                            </div>
-
-                            <div style="margin-top: 18px;">
-                                <div style="margin-top: 10px;"><strong>System Processes:</strong> <span id="process-count" style="font-weight: 600;">--</span></div>
-                                <div style="margin-top: 10px;"><strong>Network:</strong> <span id="network-stats" style="font-weight: 600; font-family: monospace;">-- B↓ / -- B↑</span></div>
-                                <div style="margin-top: 10px;"><strong>Utilization:</strong> <span id="load-distribution">--</span></div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Circuit Breakers Panel -->
-            <section class="panel circuit-panel">
-                <div class="panel-header">
-                    <h2>Worker Health (Circuit Breaker States)</h2>
-                    <div class="panel-timestamp">
-                        <span id="circuit-status-timestamp">--:--:--</span>
-                    </div>
-                </div>
-                <div class="panel-body">
-                    <div style="font-size: 11px; color: #6b7280; margin-bottom: 10px;">
-                        <strong>States:</strong> 
-                        <span style="display: inline-block; background: rgba(16, 185, 129, 0.2); color: #10b981; padding: 2px 6px; margin-right: 8px; border-radius: 3px;">● CLOSED (healthy)</span>
-                        <span style="display: inline-block; background: rgba(245, 158, 11, 0.2); color: #f59e0b; padding: 2px 6px; margin-right: 8px; border-radius: 3px;">● HALF_OPEN</span>
-                        <span style="display: inline-block; background: rgba(239, 68, 68, 0.2); color: #ef4444; padding: 2px 6px; border-radius: 3px;">● OPEN (failed)</span>
-                    </div>
-                    <div id="circuit-breakers" class="circuit-list">
-                        <div class="empty-state">No workers connected</div>
-                    </div>
-                </div>
-            </section>
-
-            <!-- Job Submission Panel -->
-            <section class="panel job-panel">
-                <div class="panel-header">
-                    <h2>Submit Job</h2>
-                </div>
-                <div class="panel-body">
-                    <div class="form-section">
-                        <label for="job-data" class="form-label">Job Payload (JSON Array)</label>
-                        <div class="input-wrapper">
-                            <textarea id="job-data" class="form-input" placeholder="[1, 2, 3, 4, 5]"></textarea>
-                        </div>
-                        <div style="font-size: 11px; color: #6b7280; margin-bottom: 8px;">
-                            Example: <code style="color: #22c55e;">[10, 20, 30]</code> → Elements doubled and distributed across workers
-                        </div>
-                        <button id="submit-job" class="btn btn-accent">Dispatch Job</button>
-                    </div>
-                    <div class="output-section">
-                        <div class="output-header">
-                            <span>Results</span>
-                            <button id="clear-output" class="btn-small">Clear</button>
-                        </div>
-                        <pre id="job-results" class="terminal" style="color: #22c55e;">Ready to submit jobs...</pre>
-                    </div>
-                </div>
-            </section>
-
-        </main>
-
-    <script src="/dashboard-client.js"></script>
+    </dialog>
 </body>
 </html>

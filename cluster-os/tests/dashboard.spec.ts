@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect, type Route } from '@playwright/test';
 import { DashboardPage } from './pages/dashboard.page';
 
 test.describe('ClusterOS Dashboard', () => {
@@ -15,8 +15,8 @@ test.describe('ClusterOS Dashboard', () => {
       
       // Verify main sections are visible
       await expect(page.locator('.panel-header h2', { hasText: 'System Controls' })).toBeVisible();
-      await expect(page.locator('.panel-header h2', { hasText: 'Cluster Metrics' })).toBeVisible();
-      await expect(page.locator('.panel-header h2', { hasText: 'Worker Health (Circuit Breaker States)' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Cluster Metrics', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Worker Health', exact: true })).toBeVisible();
       await expect(page.locator('.panel-header h2', { hasText: 'Submit Job' })).toBeVisible();
     });
 
@@ -81,20 +81,20 @@ test.describe('ClusterOS Dashboard', () => {
   test.describe('Circuit Breaker Panel', () => {
     test('should display circuit breaker section', async () => {
       await expect(
-        dashboard.page.locator('text=Worker Health (Circuit Breaker States)')
+        dashboard.page.getByRole('heading', { name: 'Worker Health', exact: true })
       ).toBeVisible();
     });
 
     test('should show circuit breaker state indicators', async () => {
       // Verify the legend is displayed
       await expect(
-        dashboard.page.locator('text=CLOSED (healthy)')
+        dashboard.page.getByText('Closed · Healthy', { exact: true })
       ).toBeVisible();
       await expect(
-        dashboard.page.locator('text=HALF_OPEN')
+        dashboard.page.getByText('Half-open · Recovering', { exact: true })
       ).toBeVisible();
       await expect(
-        dashboard.page.locator('text=OPEN (failed)')
+        dashboard.page.getByText('Open · Failed', { exact: true })
       ).toBeVisible();
     });
 
@@ -139,7 +139,7 @@ test.describe('ClusterOS Dashboard', () => {
     });
 
     test('should display example payload', async ({ page }) => {
-      const example = page.locator('text=[10, 20, 30]');
+      const example = page.getByRole('button', { name: 'Use [10, 20, 30]', exact: true });
       await expect(example).toBeVisible();
     });
 
@@ -212,43 +212,85 @@ test.describe('ClusterOS Dashboard', () => {
       await page.setViewportSize({ width: 375, height: 667 });
       
       // Key elements should still be visible
-      await expect(page.locator('text=Cluster Metrics')).toBeVisible();
-      await expect(page.locator('text=Worker Health')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Cluster Metrics', exact: true })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Worker Health', exact: true })).toBeVisible();
     });
 
     test('should be responsive on tablet', async ({ page }) => {
       // Set tablet viewport
       await page.setViewportSize({ width: 768, height: 1024 });
       
-      await expect(page.locator('text=Cluster Metrics')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Cluster Metrics', exact: true })).toBeVisible();
     });
 
     test('should be responsive on desktop', async ({ page }) => {
       // Set desktop viewport
       await page.setViewportSize({ width: 1920, height: 1080 });
       
-      await expect(page.locator('text=Cluster Metrics')).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Cluster Metrics', exact: true })).toBeVisible();
     });
   });
 
   test.describe('Info Panel', () => {
-    test('should display architecture information', async ({ page }) => {
-      const infoPanel = page.locator('text=Architecture & Key Concepts');
-      await expect(infoPanel).toBeVisible();
-      
-      // Verify key concepts are displayed
-      await expect(
-        page.locator('text=Load Balancer (Single System Image Kernel)')
-      ).toBeVisible();
-      await expect(
-        page.locator('text=Failure Detection (Phi-Suspicion)')
-      ).toBeVisible();
-      await expect(
-        page.locator('text=Circuit Breaker Pattern')
-      ).toBeVisible();
-      await expect(
-        page.locator('text=Job Aggregation (MapReduce)')
-      ).toBeVisible();
+    test('opens architecture by name and returns keyboard focus on Escape', async ({ page }) => {
+      const trigger = page.getByRole('button', { name: 'Architecture', exact: true });
+      const panel = page.getByRole('dialog', { name: 'Architecture & Key Concepts' });
+      await expect(panel).toBeHidden();
+      await trigger.click();
+      await expect(panel).toBeVisible();
+      for (const name of ['Load Balancer Kernel', 'Failure Detection', 'Circuit Breaker', 'Job Aggregation']) {
+        await expect(panel.getByRole('heading', { name, exact: true })).toBeVisible();
+      }
+      await expect(panel.getByRole('button', { name: 'Close architecture' })).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      await expect(trigger).toBeFocused();
     });
+
+    test('tuning sliders have accessible labels and can be reset', async ({ page }) => {
+      await page.getByRole('button', { name: 'Tuning', exact: true }).click();
+      const panel = page.getByRole('dialog', { name: 'Dynamic Tuning' });
+      const slider = panel.getByRole('slider', { name: 'w_u (Utilization Weight)' });
+      await expect(slider).toHaveValue('1.5');
+      await slider.focus();
+      await page.keyboard.press('ArrowRight');
+      await expect(slider).toHaveValue('1.6');
+      await panel.getByRole('button', { name: 'Reset to Defaults' }).click();
+      await expect(slider).toHaveValue('1.5');
+    });
+  });
+
+  test('validates the payload inline and fills the example', async ({ page }) => {
+    const input = page.getByRole('textbox', { name: 'Job Payload (JSON Array)' });
+    await input.fill('["not a number"]');
+    await page.getByRole('button', { name: 'Dispatch Job' }).click();
+    await expect(page.getByRole('alert')).toContainText('Enter a non-empty JSON array of numbers');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    await expect(input).toBeFocused();
+    await page.getByRole('button', { name: 'Use [10, 20, 30]' }).click();
+    await expect(input).toHaveValue('[10, 20, 30]');
+    await expect(page.getByRole('alert')).toBeHidden();
+  });
+
+  test('unavailable data is distinct from measured zero and recovers', async ({ page }) => {
+    await expect(page.locator('#environment-label')).toHaveText('Local cluster');
+    const route = '**/api/metrics';
+    const unavailable = (r: Route) => r.fulfill({ json: { environment: 'local', metricsAvailable: false } });
+    await page.route(route, unavailable);
+    await expect(page.locator('#connection-state')).toHaveText('Metrics unavailable');
+    await expect(page.locator('#metric-healthy')).toHaveText('—');
+    await expect(page.locator('#memory-percent')).toHaveText('—');
+    await expect(page.locator('#circuit-breakers')).toContainText('Worker data unavailable');
+    await page.unroute(route, unavailable);
+    await expect(page.locator('#metric-healthy')).toHaveText(/^\d+$/);
+  });
+
+  test('320px navigation jumps to the section without horizontal overflow', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 740 });
+    const workers = page.getByRole('link', { name: 'Workers', exact: true });
+    await workers.click();
+    await expect(page).toHaveURL(/#workers$/);
+    await expect(workers).toHaveAttribute('aria-current', 'location');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
   });
 });
