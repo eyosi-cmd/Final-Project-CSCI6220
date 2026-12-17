@@ -126,6 +126,7 @@ app.get('/api/metrics', (_req, res) => {
   const lbDiskUsage = Math.random() * 40 + 30;
   
   sendJson(res, 200, {
+    environment: 'simulation',
     lbRunning,
     loadBalancerCpuUsage: Math.round(lbCpuUsage),
     loadBalancerMemoryUsage: Math.round(lbMemoryUsage),
